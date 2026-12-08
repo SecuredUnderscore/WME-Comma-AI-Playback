@@ -3,7 +3,7 @@
 // @namespace    https://github.com/SecuredUnderscore/WME-Comma-AI-Playback
 // @version      0.1.0
 // @description  Plays back a public comma connect drive inside the Waze Map Editor: the camera video, the GPS track on the map, and a draggable playback bar.
-// @author       SecuredUnderscore
+// @author       ThatVictoriaGuy (Discord: Secured_)
 // @match        https://www.waze.com/editor*
 // @match        https://www.waze.com/*/editor*
 // @match        https://beta.waze.com/editor*
@@ -15,28 +15,28 @@
 // @run-at       document-idle
 // @license      MIT
 // ==/UserScript==
-
+ 
 /* global unsafeWindow, GM_xmlhttpRequest, GM_info, VideoDecoder, EncodedVideoChunk */
-
+ 
 (function () {
   "use strict";
-
+ 
   // Under a userscript manager the SDK globals live on the page window, which
   // the GM sandbox exposes as `unsafeWindow`.
   const PAGE = typeof unsafeWindow !== "undefined" && unsafeWindow ? unsafeWindow : window;
-
+ 
   const SCRIPT_ID = "wme-comma-ai-playback";
   const SCRIPT_NAME = "WME Comma AI Playback";
   const SCRIPT_VERSION = typeof GM_info !== "undefined" && GM_info && GM_info.script ? GM_info.script.version : "";
   const LOG = "[WME Comma AI Playback]";
-
+ 
   // ---------------------------------------------------------------------------
   // Constants
   // ---------------------------------------------------------------------------
   const API = "https://api.comma.ai/v1";
   const SEGMENT_SECONDS = 60; // comma stores a drive as one-minute segments
   const FPS = 20; // every comma camera records 20 frames per second
-
+ 
   const CHUNK_BYTES = 4 * 1024 * 1024; // size of one ranged download
   const CHUNK_PARALLEL = 3; // ranged downloads running at once, per segment
   const SEGMENT_CACHE = 3; // downloaded segments kept in memory
@@ -47,13 +47,13 @@
   const MAP_UPDATE_MS = 100; // the car marker moves at most this often
   const MAP_CENTER_MS = 250; // the map is re-centred at most this often
   const FOLLOW_MARGIN = 0.25; // re-centre when the car is this close to the edge
-
+ 
   const LAYER_NAME = "wme_comma_ai_playback";
   const STORE_KEY = "wme-comma-ai-playback";
   const BAR_ABOVE_MAP_BOTTOM = 28; // keeps the bar clear of the editor's map footer
   const LOAD_ZOOM = 17; // a drive opens at this zoom when the map is zoomed out further than LOAD_ZOOM_BELOW
   const LOAD_ZOOM_BELOW = 16;
-
+ 
   // `list` is the key in the comma `/files` answer. The first one is the default.
   const CAMERAS = [
     { id: "wide", label: "Wide road camera", list: "ecameras", format: "hevc" },
@@ -61,7 +61,7 @@
     { id: "driver", label: "Driver camera", list: "dcameras", format: "hevc" },
     { id: "qroad", label: "Road camera (low resolution)", list: "qcameras", format: "h264ts" },
   ];
-
+ 
   // ---------------------------------------------------------------------------
   // State
   // ---------------------------------------------------------------------------
@@ -69,10 +69,10 @@
   let drive = null; // the loaded drive, see loadDrive()
   let loadToken = 0; // cancels a load that was replaced by a newer one
   let settings = { follow: true, panel: null };
-
+ 
   const play = { time: 0, videoTime: 0, playing: false, last: 0, raf: 0 };
   const ui = {};
-
+ 
   // ---------------------------------------------------------------------------
   // Small helpers
   // ---------------------------------------------------------------------------
@@ -89,7 +89,7 @@
     for (const c of [].concat(children || [])) node.append(c);
     return node;
   }
-
+ 
   function clock(seconds) {
     const s = Math.max(0, Math.floor(seconds));
     const h = Math.floor(s / 3600);
@@ -97,7 +97,7 @@
     const ss = String(s % 60).padStart(2, "0");
     return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
   }
-
+ 
   function loadSettings() {
     try {
       const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
@@ -105,13 +105,13 @@
       if (saved.panel && typeof saved.panel === "object") settings.panel = saved.panel;
     } catch (e) {}
   }
-
+ 
   function saveSettings() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify(settings));
     } catch (e) {}
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Network. The editor's Content Security Policy does not allow the page to
   // contact comma, so every request goes through the userscript manager.
@@ -121,13 +121,13 @@
     e.name = "AbortError";
     return e;
   }
-
+ 
   function httpError(status, what) {
     const e = new Error(`${what}: comma answered ${status}`);
     e.status = status;
     return e;
   }
-
+ 
   function gmFetch(url, { responseType = "text", headers = {}, signal } = {}) {
     return new Promise((resolve, reject) => {
       if (signal && signal.aborted) return reject(abortError());
@@ -156,17 +156,17 @@
       }
     });
   }
-
+ 
   async function getJson(url, what) {
     const r = await gmFetch(url);
     if (r.status !== 200) throw httpError(r.status, what);
     return JSON.parse(r.body);
   }
-
+ 
   // ---------------------------------------------------------------------------
   // comma connect
   // ---------------------------------------------------------------------------
-
+ 
   // Finds "<dongle id>/<route id>" (or "<dongle id>|<route id>") anywhere in the
   // pasted text, with the optional "/<start second>/<end second>" that connect
   // adds when part of a drive is selected.
@@ -179,7 +179,7 @@
     if (!m) return null;
     return { dongle: m[1].toLowerCase(), route: m[2], start: m[3] ? Number(m[3]) : 0 };
   }
-
+ 
   function listFiles(answer) {
     const files = {};
     for (const cam of CAMERAS) {
@@ -192,7 +192,7 @@
     }
     return files;
   }
-
+ 
   async function fetchCoords(baseUrl, segments) {
     const points = [];
     let next = 0;
@@ -212,14 +212,14 @@
     points.sort((a, b) => a.t - b.t);
     return points;
   }
-
+ 
   function bearing(lat1, lon1, lat2, lon2) {
     const rad = Math.PI / 180;
     const y = Math.sin((lon2 - lon1) * rad) * Math.cos(lat2 * rad);
     const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos((lon2 - lon1) * rad);
     return (Math.atan2(y, x) / rad + 360) % 360;
   }
-
+ 
   // Gives every GPS point the direction of travel. A point where the car has
   // not moved keeps the direction of the point before it.
   function addHeadings(points) {
@@ -236,11 +236,11 @@
       p.heading = first ? first.heading : 0;
     }
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Video bitstreams
   // ---------------------------------------------------------------------------
-
+ 
   // Builds the WebCodecs codec string from the start of an HEVC sequence
   // parameter set. `at` is the first byte of the NAL unit header.
   function hevcCodec(buf, at, end) {
@@ -269,7 +269,7 @@
     while (constraints.length && constraints[constraints.length - 1] === 0) constraints.pop();
     return `hev1.${space}${profile}.${reversed.toString(16).toUpperCase()}.${tier}${r[12]}` + constraints.map((c) => "." + c.toString(16).toUpperCase()).join("");
   }
-
+ 
   // The parameter set NAL units at the start of a frame. comma writes them only
   // at the start of a file, and a decoder that starts on a later key frame
   // needs them first.
@@ -291,11 +291,11 @@
     }
     return new Uint8Array(0);
   }
-
+ 
   function hex2(v) {
     return v.toString(16).padStart(2, "0");
   }
-
+ 
   // Takes the H.264 video out of an MPEG transport stream (qcamera.ts). Each
   // PES packet holds one frame. Returns the frames packed into one buffer.
   function demuxTs(ts) {
@@ -332,7 +332,7 @@
       }
     }
     if (bounds.length) bounds.push(w);
-
+ 
     // A frame is a key frame when its first slice is an IDR slice.
     const key = [];
     let codec = null;
@@ -353,7 +353,7 @@
     const header = bounds.length > 1 ? parameterSets(out, bounds[0], bounds[1], false) : new Uint8Array(0);
     return { buf: out.subarray(0, w), bounds, key, codec, header };
   }
-
+ 
   // One camera file for one minute of the drive. It downloads itself in ranged
   // pieces and lists the frames it holds as the data arrives, so playback can
   // start before the download ends.
@@ -387,19 +387,19 @@
         console.warn(LOG, `segment ${index} of ${camera.id} failed:`, e.message);
       });
     }
-
+ 
     get count() {
       return this.key.length;
     }
-
+ 
     get progress() {
       return this.total ? this.loaded / this.total : 0;
     }
-
+ 
     frame(i) {
       return this.buf.subarray(this.bounds[i], this.bounds[i + 1]);
     }
-
+ 
     // Frame i with the parameter sets in front, for the first frame given to a
     // newly set up decoder.
     frameWithHeader(i) {
@@ -410,28 +410,28 @@
       data.set(frame, this.header.length);
       return data;
     }
-
+ 
     // The newest key frame at or before frame i, or -1.
     keyBefore(i) {
       for (let k = Math.min(i, this.count - 1); k >= 0; k--) if (this.key[k]) return k;
       return -1;
     }
-
+ 
     abort() {
       this.ctrl.abort();
     }
-
+ 
     range(from, to) {
       return gmFetch(this.url, { responseType: "arraybuffer", headers: { Range: `bytes=${from}-${to}` }, signal: this.ctrl.signal });
     }
-
+ 
     async load() {
       const what = "Video download";
       const first = await this.range(0, CHUNK_BYTES - 1);
       if (first.status !== 200 && first.status !== 206) throw httpError(first.status, what);
       const head = new Uint8Array(first.body);
       const m = /content-range:\s*bytes\s+\d+-\d+\/(\d+)/i.exec(first.headers);
-
+ 
       if (first.status === 200 || !m) {
         // The server sent the whole file, or did not say how long it is.
         let all = head;
@@ -471,7 +471,7 @@
         };
         await Promise.all(Array.from({ length: CHUNK_PARALLEL }, worker));
       }
-
+ 
       if (this.camera.format === "h264ts") {
         const video = demuxTs(this.buf);
         this.buf = video.buf;
@@ -489,7 +489,7 @@
       if (!this.count || !this.codec) throw new Error("No video frames were found in this file");
       this.complete = true;
     }
-
+ 
     // Looks through buf[scan .. end) for NAL units and records where each frame
     // (access unit) starts. Raw .hevc files are an Annex B byte stream.
     scanHevc(end) {
@@ -536,7 +536,7 @@
       if (!this.header && this.bounds.length > 1) this.header = parameterSets(b, this.bounds[0], this.bounds[1], true);
     }
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Video player: decodes frames with WebCodecs and draws them on the canvas.
   // ---------------------------------------------------------------------------
@@ -560,17 +560,17 @@
     refreshing: false,
     useCount: 0,
   };
-
+ 
   function compare(a, b) {
     return a.seg - b.seg || a.idx - b.idx;
   }
-
+ 
   function dropFrames() {
     for (const f of video.ready) f.frame.close();
     video.ready.length = 0;
     video.pending.clear();
   }
-
+ 
   function stopChain() {
     video.active = false;
     video.generation++;
@@ -581,7 +581,7 @@
       } catch (e) {}
     }
   }
-
+ 
   function resetVideo() {
     stopChain();
     if (video.decoder && video.decoder.state !== "closed") {
@@ -596,7 +596,7 @@
     video.failure = null;
     if (ui.canvas) ui.canvas.getContext("2d").clearRect(0, 0, ui.canvas.width, ui.canvas.height);
   }
-
+ 
   function getSegment(index, keep) {
     let s = video.segments.get(index);
     if (!s) {
@@ -618,7 +618,7 @@
     s.used = ++video.useCount;
     return s;
   }
-
+ 
   function onFrame(frame) {
     const meta = video.pending.get(frame.timestamp);
     video.pending.delete(frame.timestamp);
@@ -628,7 +628,7 @@
     }
     video.ready.push({ seg: meta.seg, idx: meta.idx, frame });
   }
-
+ 
   function onDecodeError(e) {
     console.warn(LOG, "decoder error:", e);
     video.failure = `The video could not be decoded (${e.message || e.name}).`;
@@ -636,7 +636,7 @@
     dropFrames();
     video.decoder = null;
   }
-
+ 
   function startChain(codec, seg, idx) {
     stopChain();
     if (!video.decoder || video.decoder.state === "closed") video.decoder = new VideoDecoder({ output: onFrame, error: onDecodeError });
@@ -648,7 +648,7 @@
     video.first = { seg, idx };
     video.shown = null;
   }
-
+ 
   // True when the chain being decoded cannot reach the wanted frame, or would
   // take longer to reach it than starting again from a key frame.
   function needsNewChain(want, s) {
@@ -659,7 +659,7 @@
     if (want.idx < feed.idx || want.idx >= s.count) return false;
     return s.keyBefore(want.idx) > feed.idx;
   }
-
+ 
   function feedDecoder() {
     const files = drive.files[video.camera.id];
     while (video.active && video.ready.length + video.pending.size < FRAMES_AHEAD) {
@@ -690,7 +690,7 @@
       feed.idx++;
     }
   }
-
+ 
   function showFrames(want) {
     let best = null;
     while (video.ready.length && compare(video.ready[0], want) <= 0) {
@@ -708,7 +708,7 @@
     f.close();
     video.shown = { seg: best.seg, idx: best.idx };
   }
-
+ 
   async function refreshFiles() {
     video.refreshing = true;
     video.refreshedAt = Date.now();
@@ -721,7 +721,7 @@
     for (const [i, s] of video.segments) if (s.error) video.segments.delete(i);
     video.refreshing = false;
   }
-
+ 
   // Brings the canvas to drive time `t`. Returns { state, text }:
   //   "ok"        the frame for t is on the canvas
   //   "buffering" it is not there yet (the clock waits for it)
@@ -738,7 +738,7 @@
     if (typeof VideoDecoder === "undefined") return { state: "error", text: "This browser has no video decoder (WebCodecs) for userscripts to use." };
     if (video.failure) return { state: "error", text: video.failure };
     if (video.refreshing) return { state: "buffering", text: "Getting new download links…" };
-
+ 
     const following = seg + 1 < drive.segments && files.has(seg + 1) ? seg + 1 : -1;
     const keep = [seg, video.active ? video.feed.seg : seg];
     const s = getSegment(seg, keep);
@@ -751,11 +751,11 @@
       return { state: "error", text: s.error };
     }
     if (s.complete && following >= 0) getSegment(following, keep.concat(following));
-
+ 
     let idx = Math.floor((t - seg * SEGMENT_SECONDS) * FPS + 1e-6);
     if (s.complete) idx = Math.min(idx, s.count - 1);
     const want = { seg, idx };
-
+ 
     if (s.codec) {
       const support = video.support.get(s.codec);
       if (support === undefined) {
@@ -789,12 +789,12 @@
         showFrames(want);
       }
     }
-
+ 
     if (video.shown && compare(video.shown, want) === 0) return { state: "ok", text: "" };
     const waitingForData = !s.complete && idx >= s.count;
     return { state: "buffering", text: waitingForData ? `Loading video… ${Math.round(s.progress * 100)}%` : "Loading video…" };
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Map: the GPS track and the car marker, on an SDK layer.
   // ---------------------------------------------------------------------------
@@ -805,16 +805,16 @@
         '<circle cx="16" cy="16" r="13" fill="#ffffff" stroke="#0b57d0" stroke-width="2.5"/>' +
         '<path d="M16 6.5 L23 22 L16 18.5 L9 22 Z" fill="#0b57d0"/></svg>'
     );
-
+ 
   const map = { ready: false, busy: false, queue: Promise.resolve(), carAt: 0, centredAt: 0, lastKey: "", recentre: false };
-
+ 
   // The SDK is used in its async mode, where every call returns a promise. Map
   // changes run one after another, in the order they were asked for.
   function mapOp(what, fn) {
     map.queue = map.queue.then(fn).catch((e) => console.warn(LOG, `${what} failed:`, e));
     return map.queue;
   }
-
+ 
   async function setupLayer() {
     try {
       await sdk.Map.addLayer({
@@ -838,7 +838,7 @@
       console.error(LOG, "could not add the map layer:", e);
     }
   }
-
+ 
   function clearMap() {
     if (!map.ready) return;
     mapOp("clearing the map layer", async () => {
@@ -846,7 +846,7 @@
       await sdk.Map.removeAllFeaturesFromLayer({ layerName: LAYER_NAME });
     });
   }
-
+ 
   function drawTrack(points) {
     if (!map.ready) return;
     const features = [];
@@ -864,7 +864,7 @@
     close();
     mapOp("drawing the track", () => sdk.Map.addFeaturesToLayer({ layerName: LAYER_NAME, features }));
   }
-
+ 
   // Where the car was at drive time t, or null when the drive has no GPS.
   function positionAt(t) {
     const pts = drive.coords;
@@ -883,7 +883,7 @@
     const f = (t - a.t) / (b.t - a.t);
     return { lon: a.lng + (b.lng - a.lng) * f, lat: a.lat + (b.lat - a.lat) * f, heading: a.heading };
   }
-
+ 
   function updateMap(t, now) {
     if (!map.ready || map.busy || now - map.carAt < MAP_UPDATE_MS) return;
     const pos = positionAt(t);
@@ -919,7 +919,7 @@
       }
     }).finally(() => (map.busy = false));
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Playback clock
   // ---------------------------------------------------------------------------
@@ -929,30 +929,30 @@
     ui.playButton.textContent = play.playing ? "❚❚" : "▶";
     ui.playButton.title = play.playing ? "Pause" : "Play";
   }
-
+ 
   function seek(t) {
     if (!drive) return;
     play.time = play.videoTime = Math.max(0, Math.min(drive.duration, t));
     video.failure = null; // a new position is a new try
     map.carAt = 0;
   }
-
+ 
   function tick(now) {
     if (!drive) return;
     play.raf = requestAnimationFrame(tick);
     const dt = Math.min(0.1, Math.max(0, (now - play.last) / 1000));
     play.last = now;
-
+ 
     const advancing = play.playing && !ui.dragging;
     let t = play.time;
     if (advancing) t = Math.min(drive.duration, t + dt);
-
+ 
     const status = updateVideo(ui.dragging ? play.videoTime : t);
     // While the next frame is not ready the clock waits, so video and GPS stay together.
     if (advancing && status.state === "buffering") t = play.time;
     play.time = t;
     if (!ui.dragging) play.videoTime = t;
-
+ 
     // The real length of the drive is known once its last minute is downloaded.
     const last = video.segments.get(drive.segments - 1);
     if (last && last.complete) {
@@ -964,11 +964,11 @@
       }
     }
     if (play.playing && play.time >= drive.duration) setPlaying(false);
-
+ 
     updateMap(play.time, now);
     renderPlayback(status, now);
   }
-
+ 
   // ---------------------------------------------------------------------------
   // User interface
   // ---------------------------------------------------------------------------
@@ -994,7 +994,7 @@
     .wcap-tab .wcap-check input { margin: 0; }
     .wcap-tab .wcap-status { margin-top: 12px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
     .wcap-tab .wcap-status.wcap-error { color: var(--alarming, #ff5252); }
-
+ 
     .wcap-bar, .wcap-panel {
       position: fixed; z-index: 1000; box-sizing: border-box; font-family: inherit; font-size: 13px;
       color: var(--content_default, #202124); background: var(--background_default, #fff);
@@ -1012,7 +1012,7 @@
     .wcap-bar button.wcap-play { background: var(--primary, #0099ff); color: #fff; }
     .wcap-bar .wcap-time { flex: none; min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
     .wcap-bar input[type="range"] { flex: 1; min-width: 60px; margin: 0; height: 24px; cursor: pointer; accent-color: var(--primary, #0099ff); }
-
+ 
     .wcap-panel {
       display: none; flex-direction: column; min-width: 220px; min-height: 150px;
       border-radius: 8px; overflow: hidden; resize: both;
@@ -1030,11 +1030,11 @@
       color: #fff; background: rgba(0, 0, 0, 0.65); text-align: center; line-height: 1.35;
     }
   `;
-
+ 
   function buildTab(tabLabel, tabPane) {
     tabLabel.textContent = "Comma";
     tabLabel.title = SCRIPT_NAME;
-
+ 
     ui.link = el("input", { type: "text", id: "wcap-link", placeholder: "https://connect.comma.ai/…", spellcheck: false, autocomplete: "off" });
     ui.link.addEventListener("keydown", (e) => {
       e.stopPropagation(); // keep the editor's keyboard shortcuts out of the text box
@@ -1042,14 +1042,14 @@
     });
     ui.loadButton = el("button", { class: "wcap-button wcap-primary", type: "button", text: "Load drive", onclick: () => loadDrive() });
     ui.closeButton = el("button", { class: "wcap-button", type: "button", text: "Close drive", disabled: true, onclick: () => closeDrive("") });
-
+ 
     ui.camera = el(
       "select",
       { id: "wcap-camera", onchange: () => setCamera(ui.camera.value) },
       CAMERAS.map((c) => el("option", { value: c.id, text: c.label }))
     );
     ui.camera.value = video.camera.id;
-
+ 
     ui.follow = el("input", {
       type: "checkbox",
       checked: settings.follow,
@@ -1060,7 +1060,7 @@
       },
     });
     ui.status = el("div", { class: "wcap-status" });
-
+ 
     tabPane.append(
       el("div", { class: "wcap-tab" }, [
         el("h4", { text: "Comma AI Playback" }),
@@ -1079,13 +1079,13 @@
       ui.loadButton.disabled = true;
     }
   }
-
+ 
   function setStatus(text, isError) {
     if (!ui.status) return;
     ui.status.textContent = text;
     ui.status.classList.toggle("wcap-error", !!isError);
   }
-
+ 
   function buildOverlays() {
     // Playback bar
     ui.playButton = el("button", { class: "wcap-play", type: "button", text: "▶", title: "Play", onclick: () => setPlaying(!play.playing) });
@@ -1114,19 +1114,19 @@
     ui.slider.addEventListener("blur", release);
     const closeX = el("button", { type: "button", text: "✕", title: "Close drive", onclick: () => closeDrive("") });
     ui.bar = el("div", { class: "wcap-bar" }, [ui.playButton, ui.time, ui.slider, closeX]);
-
+ 
     // Video panel
     ui.head = el("div", { class: "wcap-head", text: "" });
     ui.canvas = el("canvas", { width: 16, height: 9 });
     ui.note = el("div", { class: "wcap-note" });
     ui.panel = el("div", { class: "wcap-panel" }, [ui.head, el("div", { class: "wcap-stage" }, [ui.canvas, ui.note])]);
-
+ 
     // Neither should let its mouse, wheel and key events reach the editor underneath.
     for (const box of [ui.bar, ui.panel]) {
       for (const type of ["mousedown", "dblclick", "wheel", "contextmenu", "keydown", "keyup", "keypress"]) box.addEventListener(type, (e) => e.stopPropagation());
     }
     document.body.append(ui.panel, ui.bar);
-
+ 
     // Drag the panel by its header.
     ui.head.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
@@ -1149,7 +1149,7 @@
       clearTimeout(ui.panelSaveTimer);
       ui.panelSaveTimer = setTimeout(savePanel, 300);
     }).observe(ui.panel);
-
+ 
     // The bar stays along the bottom of the map as the map area changes size.
     if (ui.viewport) new ResizeObserver(placeBar).observe(ui.viewport);
     window.addEventListener("resize", () => {
@@ -1160,13 +1160,13 @@
       }
     });
   }
-
+ 
   function mapBox() {
     const r = ui.viewport ? ui.viewport.getBoundingClientRect() : null;
     if (r && r.width > 0) return r;
     return { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth, height: window.innerHeight };
   }
-
+ 
   function placeBar() {
     const r = mapBox();
     const width = Math.max(260, Math.min(r.width - 24, 900));
@@ -1174,7 +1174,7 @@
     ui.bar.style.left = `${r.left + (r.width - width) / 2}px`;
     ui.bar.style.bottom = `${Math.max(0, window.innerHeight - r.bottom) + BAR_ABOVE_MAP_BOTTOM}px`;
   }
-
+ 
   function placePanel(left, top) {
     const box = ui.panel.getBoundingClientRect();
     const x = Math.max(0, Math.min(window.innerWidth - Math.min(box.width, 80), left));
@@ -1182,7 +1182,7 @@
     ui.panel.style.left = `${x}px`;
     ui.panel.style.top = `${y}px`;
   }
-
+ 
   function savePanel() {
     if (!drive || !ui.panel.classList.contains("wcap-open")) return;
     const box = ui.panel.getBoundingClientRect();
@@ -1190,7 +1190,7 @@
     settings.panel = { left: Math.round(box.left), top: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
     saveSettings();
   }
-
+ 
   function openOverlays() {
     placeBar();
     ui.bar.classList.add("wcap-open");
@@ -1204,7 +1204,7 @@
     if (saved) placePanel(saved.left, saved.top);
     else placePanel(r.left + 12, r.bottom - BAR_ABOVE_MAP_BOTTOM - 44 - 12 - height);
   }
-
+ 
   function renderPlayback(status, now) {
     if (!ui.dragging) ui.slider.value = String(play.time);
     ui.time.textContent = `${clock(play.time)} / ${clock(drive.duration)}`;
@@ -1216,14 +1216,14 @@
     ui.note.style.display = show ? "block" : "none";
     if (show && ui.note.textContent !== status.text) ui.note.textContent = status.text;
   }
-
+ 
   function setCamera(id) {
     const cam = CAMERAS.find((c) => c.id === id) || CAMERAS[0];
     if (cam === video.camera) return;
     resetVideo();
     video.camera = cam;
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Loading and closing a drive
   // ---------------------------------------------------------------------------
@@ -1252,20 +1252,20 @@
       let segments = Number.isInteger(info.maxqlog) ? info.maxqlog + 1 : 0;
       for (const bySegment of Object.values(files)) for (const seg of bySegment.keys()) segments = Math.max(segments, seg + 1);
       if (!segments) throw new Error("comma lists no uploaded files for this drive.");
-
+ 
       setStatus("Loading GPS…");
       const coords = info.url ? await fetchCoords(info.url, segments) : [];
       addHeadings(coords);
       if (token !== loadToken) return;
-
+ 
       // Length: the drive's own start and end time when they fit the number of
       // segments, otherwise whole minutes. tick() corrects it from the video.
       let duration = segments * SEGMENT_SECONDS;
       const span = (Date.parse(info.end_time + "Z") - Date.parse(info.start_time + "Z")) / 1000;
       if (span > (segments - 1) * SEGMENT_SECONDS && span <= duration) duration = span;
-
+ 
       drive = { name, api, info, files, segments, duration, coords };
-
+ 
       // Camera list: say how much of the drive each camera covers.
       for (const option of ui.camera.options) {
         const cam = CAMERAS.find((c) => c.id === option.value);
@@ -1278,14 +1278,14 @@
       ui.camera.value = cam.id;
       resetVideo();
       video.camera = cam;
-
+ 
       drawTrack(coords);
       play.time = play.videoTime = Math.max(0, Math.min(duration, link.start));
       ui.slider.max = String(duration);
       ui.slider.value = String(play.time);
       ui.closeButton.disabled = false;
       openOverlays();
-
+ 
       const start = positionAt(play.time);
       if (start) {
         mapOp("moving the map to the drive", async () => {
@@ -1298,7 +1298,7 @@
       if (!coords.length) lines.push("This drive has no GPS data, so nothing is drawn on the map.");
       if (cam.id !== CAMERAS[0].id && !files[CAMERAS[0].id].size) lines.push(`The wide road camera was not uploaded. Showing: ${cam.label}.`);
       setStatus(lines.join("\n"));
-
+ 
       setPlaying(false);
       play.last = performance.now();
       play.raf = requestAnimationFrame(tick);
@@ -1311,7 +1311,7 @@
       if (token === loadToken) ui.loadButton.disabled = false;
     }
   }
-
+ 
   function closeDrive(statusText) {
     loadToken++;
     cancelAnimationFrame(play.raf);
@@ -1332,7 +1332,7 @@
     }
     setStatus(statusText || "");
   }
-
+ 
   // ---------------------------------------------------------------------------
   // Startup
   // ---------------------------------------------------------------------------
@@ -1353,11 +1353,11 @@
     buildTab(tabLabel, tabPane);
     console.log(LOG, `v${SCRIPT_VERSION} ready`);
   }
-
+ 
   function bootstrap() {
     init().catch((e) => console.error(LOG, "startup failed:", e));
   }
-
+ 
   // `SDK_INITIALIZED` is a Promise the editor sets on the page window. It may
   // not exist yet when the script runs, so wait for it to appear.
   function whenSdkReady(cb) {
@@ -1373,6 +1373,6 @@
       }
     }, 150);
   }
-
+ 
   whenSdkReady(bootstrap);
 })();

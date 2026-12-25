@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         WME Comma AI Playback
 // @namespace    https://github.com/SecuredUnderscore/WME-Comma-AI-Playback
-// @version      0.1.0
+// @version      2026.12.25.01
 // @description  Plays back a public comma connect drive inside the Waze Map Editor: the camera video, the GPS track on the map, and a draggable playback bar.
 // @author       ThatVictoriaGuy (Discord: Secured_)
 // @match        https://www.waze.com/editor*
@@ -972,29 +972,142 @@
   // ---------------------------------------------------------------------------
   // User interface
   // ---------------------------------------------------------------------------
+  // ==UI KIT 1== Copied from WME-Script-Studio/templates/ui-kit.js. Edit it there, not here.
+  // `prefix` starts every class name, so scripts running side by side cannot restyle each other.
+  function createUiKit(prefix) {
+    const c = (name) => `${prefix}-${name}`;
+
+    const CSS = `
+      .${c("ui")} {
+        --text: var(--content_default, #202124); --muted: var(--content_p2, #55595e);
+        --border: var(--hairline, #d5d7db); --surface: var(--background_default, #ffffff);
+        --subtle: var(--background_variant, #f2f4f7); --hover: var(--surface_variant, #e8eaed);
+        --accent: var(--primary_variant, #0075e3); --go: var(--safe_variant, #118742);
+        --danger: var(--alarming_variant, #e42828); --on: var(--on_primary, #ffffff);
+        font-size: 12px; line-height: 1.4; color: var(--text);
+      }
+      .${c("tabpane")} { padding: 6px 4px 40px; }
+      .${c("ui")} h2 { font-family: inherit; letter-spacing: normal; font-size: 15px; font-weight: 700; line-height: 1.4; margin: 0 0 8px; padding: 0 !important; color: var(--text); }
+      .${c("ui")} h2 span { font-size: 13px; font-weight: 400; margin-left: 6px; color: var(--muted); }
+      .${c("ui")} h3 { font-family: inherit; font-size: 11px; font-weight: 700; line-height: 1.4; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; padding: 0 !important; }
+
+      .${c("tabs")} { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
+      .${c("tab")} { flex: 1; font: inherit; font-weight: 600; text-align: center; cursor: pointer; padding: 7px 4px; margin: 0 0 -1px;
+        color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px 6px 0 0; }
+      .${c("tab")}:hover { color: var(--text); }
+      .${c("tab")}[aria-selected="true"] { color: var(--text); background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); }
+
+      .${c("status")} { padding: 6px 8px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--subtle); overflow-wrap: anywhere; }
+      .${c("status")}.${c("error")} { color: var(--danger); }
+      .${c("section")} { padding: 10px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+      .${c("help")} { font-size: 11px; color: var(--muted); }
+
+      .${c("ui")} .${c("field")} { display: flex; flex-direction: column; margin: 0 0 8px; font: inherit; color: inherit; }
+      .${c("field")} > span:first-child { font-weight: 600; margin-bottom: 3px; }
+      .${c("field")} > input, .${c("field")} > select, .${c("field")} > textarea { width: 100%; height: auto; box-sizing: border-box; margin: 0; padding: 5px 7px;
+        font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 4px; box-shadow: none; }
+      .${c("field")} > input:focus, .${c("field")} > select:focus, .${c("field")} > textarea:focus { outline: none; border-color: var(--accent); }
+      .${c("field")} > .${c("help")} { margin-top: 3px; }
+      .${c("ui")} .${c("check")} { display: flex; align-items: center; gap: 7px; margin: 0; padding: 5px 4px; font: inherit; color: inherit; cursor: pointer; }
+      .${c("check")} > input { width: auto; margin: 0; }
+
+      .${c("buttons")} { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      .${c("button")} { margin: 0; padding: 6px 12px; font: inherit; font-weight: 600; cursor: pointer;
+        color: var(--on); background: var(--accent); border: 1px solid transparent; border-radius: 5px; }
+      .${c("button")}.${c("go")} { background: var(--go); }
+      .${c("button")}.${c("danger")} { background: var(--danger); }
+      .${c("button")}.${c("secondary")} { color: var(--text); background: var(--hover); border-color: var(--border); }
+      .${c("button")}:disabled { opacity: .45; cursor: not-allowed; }
+      .${c("button")}:focus-visible, .${c("tab")}:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+      .${c("popup")} { padding: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); }
+    `;
+
+    // el("div", { class, text, onclick, any attribute }, [nodes or strings])
+    function el(tag, props = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [key, value] of Object.entries(props)) {
+        if (value == null || value === false) continue;
+        if (key === "text") node.textContent = value;
+        else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2), value);
+        else node.setAttribute(key, value === true ? "" : value);
+      }
+      node.append(...[].concat(children).filter((child) => child != null && child !== false));
+      return node;
+    }
+
+    return {
+      c,
+      el,
+
+      // Call once at startup. `extra` is the script's own CSS.
+      addStyles(extra = "") {
+        const id = c("styles");
+        document.getElementById(id)?.remove();
+        document.head.append(el("style", { id, text: CSS + extra }));
+      },
+
+      // Outer wrapper for everything in the sidebar tab.
+      tabPane: (children) => el("div", { class: `${c("ui")} ${c("tabpane")}` }, children),
+
+      header: (name, version) => el("h2", {}, [name, el("span", { text: `v${version}` })]),
+
+      // items: [[id, label], ...]. onSelect gets the id of the tab that was clicked.
+      tabs(items, activeId, onSelect) {
+        const buttons = items.map(([id, label]) =>
+          el("button", {
+            type: "button", role: "tab", class: c("tab"), "aria-selected": String(id === activeId), text: label,
+            onclick: (e) => {
+              for (const b of buttons) b.setAttribute("aria-selected", String(b === e.currentTarget));
+              onSelect(id);
+            },
+          })
+        );
+        return el("div", { class: c("tabs"), role: "tablist" }, buttons);
+      },
+
+      status(text = "", isError = false) {
+        const node = el("div", { class: c("status"), role: "status" });
+        const set = (newText, error = false) => {
+          node.textContent = newText;
+          node.classList.toggle(c("error"), error);
+        };
+        set(text, isError);
+        return { node, set };
+      },
+
+      section: (title, children) => el("div", { class: c("section") }, [title && el("h3", { text: title }), ...[].concat(children)]),
+
+      help: (text) => el("div", { class: c("help"), text }),
+
+      // control: an input, select or textarea.
+      field: (label, control, help) =>
+        el("label", { class: c("field") }, [el("span", { text: label }), control, help && el("span", { class: c("help"), text: help })]),
+
+      check: (label, checked, onChange) =>
+        el("label", { class: c("check") }, [
+          el("input", { type: "checkbox", checked, onchange: (e) => onChange(e.target.checked) }),
+          el("span", { text: label }),
+        ]),
+
+      // kind: "primary", "secondary", "go" or "danger".
+      button: (text, kind, onClick, props = {}) =>
+        el("button", { type: "button", ...props, class: `${c("button")} ${c(kind)}`, text, onclick: onClick }),
+
+      buttons: (children) => el("div", { class: c("buttons") }, children),
+
+      // Look only. The script places it on screen and handles dragging.
+      popup: (children) => el("div", { class: `${c("ui")} ${c("popup")}` }, children),
+    };
+  }
+  // ==/UI KIT==
+
+  const kit = createUiKit("wcap");
+
   const STYLE = `
-    .wcap-tab { padding: 8px 4px; font-size: 13px; color: var(--content_default, #202124); }
-    .wcap-tab h4 { margin: 0 0 2px; font-size: 15px; font-weight: 600; }
-    .wcap-tab .wcap-version { color: var(--content_p2, #55595e); font-size: 11px; margin-bottom: 10px; }
-    .wcap-tab label { display: block; margin: 10px 0 4px; font-weight: 500; }
-    .wcap-tab input[type="text"], .wcap-tab select {
-      width: 100%; box-sizing: border-box; height: 32px; padding: 0 8px; font: inherit;
-      color: inherit; background: var(--background_default, #fff);
-      border: 1px solid var(--hairline, #d5d7db); border-radius: 6px;
-    }
-    .wcap-tab .wcap-row { display: flex; gap: 8px; margin-top: 8px; }
-    .wcap-button {
-      height: 32px; padding: 0 14px; font: inherit; font-weight: 500; cursor: pointer;
-      border-radius: 16px; border: 1px solid var(--hairline, #d5d7db);
-      background: var(--background_default, #fff); color: var(--content_default, #202124);
-    }
-    .wcap-button.wcap-primary { background: var(--primary, #0099ff); border-color: var(--primary, #0099ff); color: #fff; }
-    .wcap-button:disabled { opacity: 0.5; cursor: default; }
-    .wcap-tab .wcap-check { display: flex; align-items: center; gap: 6px; font-weight: 400; cursor: pointer; }
-    .wcap-tab .wcap-check input { margin: 0; }
-    .wcap-tab .wcap-status { margin-top: 12px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
-    .wcap-tab .wcap-status.wcap-error { color: var(--alarming, #ff5252); }
- 
+    .wcap-tabpane .wcap-status { white-space: pre-line; }
+    .wcap-tabpane .wcap-status:empty { display: none; }
+
     .wcap-bar, .wcap-panel {
       position: fixed; z-index: 1000; box-sizing: border-box; font-family: inherit; font-size: 13px;
       color: var(--content_default, #202124); background: var(--background_default, #fff);
@@ -1040,8 +1153,8 @@
       e.stopPropagation(); // keep the editor's keyboard shortcuts out of the text box
       if (e.key === "Enter") loadDrive();
     });
-    ui.loadButton = el("button", { class: "wcap-button wcap-primary", type: "button", text: "Load drive", onclick: () => loadDrive() });
-    ui.closeButton = el("button", { class: "wcap-button", type: "button", text: "Close drive", disabled: true, onclick: () => closeDrive("") });
+    ui.loadButton = kit.button("Load drive", "primary", () => loadDrive());
+    ui.closeButton = kit.button("Close drive", "secondary", () => closeDrive(""), { disabled: true });
  
     ui.camera = el(
       "select",
@@ -1050,28 +1163,22 @@
     );
     ui.camera.value = video.camera.id;
  
-    ui.follow = el("input", {
-      type: "checkbox",
-      checked: settings.follow,
-      onchange: () => {
-        settings.follow = ui.follow.checked;
-        map.recentre = settings.follow;
-        saveSettings();
-      },
+    const follow = kit.check("Keep the car in view on the map", settings.follow, (checked) => {
+      settings.follow = checked;
+      map.recentre = checked;
+      saveSettings();
     });
-    ui.status = el("div", { class: "wcap-status" });
- 
+    ui.status = kit.status();
+
     tabPane.append(
-      el("div", { class: "wcap-tab" }, [
-        el("h4", { text: "Comma AI Playback" }),
-        el("div", { class: "wcap-version", text: SCRIPT_VERSION ? `v${SCRIPT_VERSION}` : "" }),
-        el("label", { for: "wcap-link", text: "Public comma connect link" }),
-        ui.link,
-        el("div", { class: "wcap-row" }, [ui.loadButton, ui.closeButton]),
-        el("label", { for: "wcap-camera", text: "Camera" }),
-        ui.camera,
-        el("label", { class: "wcap-check" }, [ui.follow, "Keep the car in view on the map"]),
-        ui.status,
+      kit.tabPane([
+        kit.header(SCRIPT_NAME, SCRIPT_VERSION),
+        ui.status.node,
+        kit.section("Drive", [
+          kit.field("Public comma connect link", ui.link),
+          kit.buttons([ui.loadButton, ui.closeButton]),
+        ]),
+        kit.section("Playback", [kit.field("Camera", ui.camera), follow]),
       ])
     );
     if (typeof GM_xmlhttpRequest !== "function") {
@@ -1082,8 +1189,7 @@
  
   function setStatus(text, isError) {
     if (!ui.status) return;
-    ui.status.textContent = text;
-    ui.status.classList.toggle("wcap-error", !!isError);
+    ui.status.set(text, !!isError);
   }
  
   function buildOverlays() {
@@ -1341,7 +1447,7 @@
     sdk = PAGE.getWmeSdk({ scriptId: SCRIPT_ID, scriptName: SCRIPT_NAME, mode: "async" });
     if (!(await sdk.State.isReady())) await sdk.Events.once({ eventName: "wme-ready" });
     loadSettings();
-    document.head.appendChild(el("style", { text: STYLE }));
+    kit.addStyles(STYLE);
     await setupLayer();
     try {
       ui.viewport = await sdk.Map.getMapViewportElement();
